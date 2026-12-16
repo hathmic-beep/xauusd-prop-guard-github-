@@ -16,9 +16,14 @@ on:
         required: false
         default: "3.0"
       script_to_run:
-        description: "Script to run (src/walkforward_gold.py or src/backtest_gold.py)"
+        description: "Script to run"
         required: false
-        default: "src/walkforward_gold.py"
+        default: "src/sweep_1h_gold.py"
+        type: choice
+        options:
+          - src/sweep_1h_gold.py
+          - src/walkforward_gold.py
+          - src/backtest_gold.py
   push:
     paths:
       - "src/**"
@@ -43,12 +48,12 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Run Gold backtest / walkforward
+      - name: Run Gold 1H sweep / backtest
         env:
           INITIAL_EQUITY: ${{ inputs.initial_equity || '10000' }}
           RISK_PERCENT: ${{ inputs.risk_percent || '0.5' }}
           MAX_DAILY_LOSS_PERCENT: ${{ inputs.max_daily_loss_percent || '3.0' }}
-          SCRIPT_TO_RUN: ${{ inputs.script_to_run || 'src/walkforward_gold.py' }}
+          SCRIPT_TO_RUN: ${{ inputs.script_to_run || 'src/sweep_1h_gold.py' }}
         run: python "$SCRIPT_TO_RUN"
 
       - name: Upload backtest artifacts
@@ -56,7 +61,8 @@ jobs:
         with:
           name: xauusd-backtest-results
           path: |
+            sweep_1h_results.csv
+            walkforward_results.csv
             backtest_report.xlsx
             trades.csv
-            walkforward_results.csv
           if-no-files-found: ignore
