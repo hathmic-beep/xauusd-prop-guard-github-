@@ -48,6 +48,18 @@ def load_gold_data() -> pd.DataFrame:
     return pd.DataFrame({"open": open_p, "high": high, "low": low, "close": close}, index=idx)
 
 
+def _to_excel_safe_df(df: pd.DataFrame) -> pd.DataFrame:
+    out = df.copy()
+    for col in out.columns:
+        if pd.api.types.is_datetime64tz_dtype(out[col]):
+            out[col] = out[col].dt.tz_convert("UTC").dt.tz_localize(None)
+        elif out[col].dtype == object:
+            s = pd.to_datetime(out[col], errors="ignore")
+            if isinstance(s, pd.Series) and pd.api.types.is_datetime64tz_dtype(s):
+                out[col] = s.dt.tz_convert("UTC").dt.tz_localize(None)
+    return out
+
+
 def main() -> None:
     cfg = StrategyConfig(
         initial_equity=float(os.getenv("INITIAL_EQUITY", "10000")),
@@ -71,9 +83,12 @@ def main() -> None:
         win_rate = float((trades_df["pnl"] > 0).mean() * 100.0)
         trades_df.to_csv("trades.csv", index=False)
 
+    eq_excel = _to_excel_safe_df(eq_df)
+    trades_excel = _to_excel_safe_df(trades_df)
+
     with pd.ExcelWriter("backtest_report.xlsx", engine="openpyxl") as writer:
-        eq_df.to_excel(writer, sheet_name="equity_curve", index=False)
-        trades_df.to_excel(writer, sheet_name="trades", index=False)
+        eq_excel.to_excel(writer, sheet_name="equity_curve", index=False)
+        trades_excel.to_excel(writer, sheet_name="trades", index=False)
 
     print("=== XAU_15m_data.csv BACKTEST SUMMARY ===")
     print(f"15m Bars Tested : {len(df)}")
