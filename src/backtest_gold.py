@@ -60,6 +60,47 @@ def _to_excel_safe_df(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def compute_metrics(trades_df: pd.DataFrame, eq_df: pd.DataFrame, initial_equity: float) -> dict:
+    final_eq = float(eq_df["equity"].iloc[-1]) if not eq_df.empty else initial_equity
+    peak_eq = eq_df["equity"].cummax() if not eq_df.empty else pd.Series([initial_equity])
+    dd_series = ((peak_eq - eq_df["equity"]) / peak_eq) * 100.0 if not eq_df.empty else pd.Series([0.0])
+    max_dd_pct = float(dd_series.max())
+    ret_pct = ((final_eq - initial_equity) / initial_equity) * 100.0
+
+    win_rate = 0.0
+    profit_factor = 0.0
+    max_consec_losses = 0
+    avg_pnl = 0.0
+
+    if not trades_df.empty:
+        win_rate = float((trades_df["pnl"] > 0).mean() * 100.0)
+        avg_pnl = float(trades_df["pnl"].mean())
+        gross_profit = float(trades_df.loc[trades_df["pnl"] > 0, "pnl"].sum())
+        gross_loss = float(abs(trades_df.loc[trades_df["pnl"] < 0, "pnl"].sum()))
+        profit_factor = (gross_profit / gross_loss) if gross_loss > 0 else float("inf")
+
+        is_loss = (trades_df["pnl"] <= 0).astype(int)
+        max_consec_losses = int(is_loss.groupby((is_loss != is_loss.shift()).cumsum()).sum().max())
+
+    max_daily_dd_pct = 0.0
+    if not eq_df.empty:
+        eq_day = eq_df.copy()
+        eq_day["day"] = pd.to_datetime(eq_day["timestamp"]).dt.floor("D")
+        daily_start = eq_day.groupby("day")["equity"].transform("first")
+        max_daily_dd_pct = float((((daily_start - eq_day["equity"]) / daily_start) * 100.0).max())
+
+    return {
+        "final_eq": final_eq,
+        "ret_pct": ret_pct,
+        "max_dd_pct": max_dd_pct,
+        "max_daily_dd_pct": max_daily_dd_pct,
+        "win_rate": win_rate,
+        "profit_factor": profit_factor,
+        "max_consec_losses": max_consec_losses,
+        "avg_pnl": avg_pnl,
+    }
+
+
 def main() -> None:
     cfg = StrategyConfig(
         initial_equity=float(os.getenv("INITIAL_EQUITY", "10000")),
@@ -71,32 +112,43 @@ def main() -> None:
     )
     df = load_gold_data()
     trades_df, eq_df = run_backtest(df, cfg)
+    m = compute_metrics(trades_df, eq_df, cfg.initial_equity)
 
-    final_eq = eq_df["equity"].iloc[-1] if not eq_df.empty else cfg.initial_equity
-    peak_eq = eq_df["equity"].cummax() if not eq_df.empty else pd.Series([cfg.initial_equity])
-    dd_series = ((peak_eq - eq_df["equity"]) / peak_eq) * 100.0 if not eq_df.empty else pd.Series([0.0])
-    max_dd_pct = float(dd_series.max())
-    ret_pct = ((final_eq - cfg.initial_equity) / cfg.initial_equity) * 100.0
-
-    win_rate = 0.0
     if not trades_df.empty:
-        win_rate = float((trades_df["pnl"] > 0).mean() * 100.0)
         trades_df.to_csv("trades.csv", index=False)
 
-    eq_excel = _to_excel_safe_df(eq_df)
-    trades_excel = _to_excel_safe_df(trades_df)
+    summary_df = pd.DataFrame(
+        [
+            {"metric": "15m Bars Tested", "value": len(df)},
+            {"metric": "Total Trades", "value": len(trades_df)},
+            {"metric": "Win Rate (%)", "value": round(m["win_rate"], 2)},
+            {"metric": "Profit Factor", "value": round(m["profit_factor"], 2) if np.isfinite(m["profit_factor"]) else "INF"},
+            {"metric": "Avg PnL per Trade", "value": round(m["avg_pnl"], 2)},
+            {"metric": "Start Equity", "value": round(cfg.initial_equity, 2)},
+            {"metric": "Final Equity", "value": round(m["final_eq"], 2)},
+            {"metric": "Total Return (%)", "value": round(m["ret_pct"], 2)},
+            {"metric": "Max Drawdown (%)", "value": round(m["max_dd_pct"], 2)},
+            {"metric": "Max Daily Drawdown (%)", "value": round(m["max_daily_dd_pct"], 2)},
+            {"metric": "Max Consecutive Losses", "value": m["max_consec_losses"]},
+        ]
+    )
 
     with pd.ExcelWriter("backtest_report.xlsx", engine="openpyxl") as writer:
-        eq_excel.to_excel(writer, sheet_name="equity_curve", index=False)
-        trades_excel.to_excel(writer, sheet_name="trades", index=False)
+        summary_df.to_excel(writer, sheet_name="summary", index=False)
+        _to_excel_safe_df(eq_df).to_excel(writer, sheet_name="equity_curve", index=False)
+        _to_excel_safe_df(trades_df).to_excel(writer, sheet_name="trades", index=False)
 
     print("=== XAU_15m_data.csv BACKTEST SUMMARY ===")
     print(f"15m Bars Tested : {len(df)}")
     print(f"Total Trades    : {len(trades_df)}")
-    print(f"Win Rate        : {win_rate:.2f}%")
+    print(f"Win Rate        : {m['win_rate']:.2f}%")
+    print(f"Profit Factor   : {m['profit_factor']:.2f}" if np.isfinite(m["profit_factor"]) else "Profit Factor   : INF")
+    print(f"Avg PnL / Trade : ${m['avg_pnl']:+.2f}")
     print(f"Start Equity    : ${cfg.initial_equity:,.2f}")
-    print(f"Final Equity    : ${final_eq:,.2f} ({ret_pct:+.2f}%)")
-    print(f"Max Drawdown    : {max_dd_pct:.2f}%")
+    print(f"Final Equity    : ${m['final_eq']:,.2f} ({m['ret_pct']:+.2f}%)")
+    print(f"Max Drawdown    : {m['max_dd_pct']:.2f}%")
+    print(f"Max Daily DD    : {m['max_daily_dd_pct']:.2f}%")
+    print(f"Max Loss Streak : {m['max_consec_losses']}")
 
 
 if __name__ == "__main__":
