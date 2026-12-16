@@ -1,0 +1,55 @@
+name: Backtest XAUUSD Gold Strategy
+
+on:
+  workflow_dispatch:
+    inputs:
+      initial_equity:
+        description: "Starting account balance ($)"
+        required: false
+        default: "10000"
+      risk_percent:
+        description: "Risk per trade (%)"
+        required: false
+        default: "1.0"
+      max_daily_loss_percent:
+        description: "Max daily drawdown cutoff (%)"
+        required: false
+        default: "3.5"
+  push:
+    paths:
+      - "src/**"
+      - "data/**"
+      - "requirements.txt"
+      - ".github/workflows/backtest_gold.yml"
+
+jobs:
+  run-gold-backtest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run Gold backtest
+        env:
+          INITIAL_EQUITY: ${{ inputs.initial_equity || '10000' }}
+          RISK_PERCENT: ${{ inputs.risk_percent || '1.0' }}
+          MAX_DAILY_LOSS_PERCENT: ${{ inputs.max_daily_loss_percent || '3.5' }}
+        run: python src/backtest_gold.py
+
+      - name: Upload backtest artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: xauusd-backtest-results
+          path: |
+            backtest_report.xlsx
+            trades.csv
+          if-no-files-found: ignore
