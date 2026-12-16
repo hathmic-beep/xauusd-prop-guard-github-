@@ -10,11 +10,15 @@ on:
       risk_percent:
         description: "Risk per trade (%)"
         required: false
-        default: "1.0"
+        default: "0.5"
       max_daily_loss_percent:
         description: "Max daily drawdown cutoff (%)"
         required: false
-        default: "3.5"
+        default: "3.0"
+      script_to_run:
+        description: "Script to run (src/walkforward_gold.py or src/backtest_gold.py)"
+        required: false
+        default: "src/walkforward_gold.py"
   push:
     paths:
       - "src/**"
@@ -39,12 +43,13 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Run Gold backtest
+      - name: Run Gold backtest / walkforward
         env:
           INITIAL_EQUITY: ${{ inputs.initial_equity || '10000' }}
-          RISK_PERCENT: ${{ inputs.risk_percent || '1.0' }}
-          MAX_DAILY_LOSS_PERCENT: ${{ inputs.max_daily_loss_percent || '3.5' }}
-        run: python src/backtest_gold.py
+          RISK_PERCENT: ${{ inputs.risk_percent || '0.5' }}
+          MAX_DAILY_LOSS_PERCENT: ${{ inputs.max_daily_loss_percent || '3.0' }}
+          SCRIPT_TO_RUN: ${{ inputs.script_to_run || 'src/walkforward_gold.py' }}
+        run: python "$SCRIPT_TO_RUN"
 
       - name: Upload backtest artifacts
         uses: actions/upload-artifact@v4
@@ -53,4 +58,5 @@ jobs:
           path: |
             backtest_report.xlsx
             trades.csv
+            walkforward_results.csv
           if-no-files-found: ignore
