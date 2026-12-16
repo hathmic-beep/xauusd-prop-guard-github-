@@ -18,7 +18,8 @@ on:
   push:
     paths:
       - "src/**"
-      - "data/**"
+      - "data/XAU_15m_data.csv"
+      - "XAU_15m_data.csv"
       - "requirements.txt"
       - ".github/workflows/backtest_gold.yml"
 
